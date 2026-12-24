@@ -194,6 +194,7 @@ fun Context.scheduleAllEvents() {
 }
 
 fun Context.scheduleNextEventReminder(event: Event, showToasts: Boolean) {
+    event.id?.let { cancelPendingIntent(it) }
     val validReminders = event.getReminders().filter { it.type == REMINDER_NOTIFICATION }
     if (validReminders.isEmpty()) {
         if (showToasts) {
@@ -274,12 +275,14 @@ fun Context.getNotificationIntent(event: Event): PendingIntent {
 
 fun Context.cancelPendingIntent(id: Long) {
     val intent = Intent(this, NotificationReceiver::class.java)
-    PendingIntent.getBroadcast(
+    val pendingIntent = PendingIntent.getBroadcast(
         this,
         id.toInt(),
         intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    ).cancel()
+    )
+    getAlarmManager().cancel(pendingIntent)
+    pendingIntent.cancel()
 }
 
 fun Context.getAutomaticBackupIntent(): PendingIntent {

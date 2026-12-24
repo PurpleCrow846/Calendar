@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import org.fossify.calendar.helpers.CALDAV
 import org.fossify.calendar.helpers.LOCAL_CALENDAR_ID
 import org.fossify.calendar.helpers.SOURCE_CONTACT_ANNIVERSARY
 import org.fossify.calendar.helpers.SOURCE_CONTACT_BIRTHDAY
@@ -87,7 +88,7 @@ interface EventsDao {
         searchQuery: String
     ): List<Event>
 
-    @Query("SELECT * FROM events WHERE id IN (:ids) AND import_id != \"\" AND type = $TYPE_EVENT")
+    @Query("SELECT * FROM events WHERE id IN (:ids) AND import_id != \"\" AND source LIKE '$CALDAV-%' AND type = $TYPE_EVENT")
     fun getEventsByIdsWithImportIds(ids: List<Long>): List<Event>
 
     @Query("SELECT * FROM events WHERE source = \'$SOURCE_CONTACT_BIRTHDAY\' AND type = $TYPE_EVENT")

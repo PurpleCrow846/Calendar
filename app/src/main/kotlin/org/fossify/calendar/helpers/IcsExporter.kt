@@ -15,6 +15,7 @@ import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.writeLn
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.joda.time.DateTimeZone
+import org.joda.time.LocalDate
 import java.io.BufferedWriter
 import java.io.OutputStream
 import java.io.OutputStreamWriter
@@ -166,15 +167,14 @@ class IcsExporter(private val context: Context) {
                 } catch (ignored: IllegalArgumentException) {
                     DateTimeZone.getDefault()
                 }
-                writeLn("$DTSTART;$VALUE=$DATE:${Formatter.getDayCodeFromTS(event.startTS, tz)}")
-                writeLn(
-                    "$DTEND;$VALUE=$DATE:${
-                        Formatter.getDayCodeFromTS(
-                            event.endTS + TWELVE_HOURS,
-                            tz
-                        )
-                    }"
-                )
+                val startDate = LocalDate(event.startTS * 1000L, tz)
+                val endDate = if (event.endTS >= event.startTS) {
+                    LocalDate(event.endTS * 1000L, tz).plusDays(1)
+                } else {
+                    LocalDate(event.endTS * 1000L, tz)
+                }
+                writeLn("$DTSTART;$VALUE=$DATE:${startDate.toString("yyyyMMdd")}")
+                writeLn("$DTEND;$VALUE=$DATE:${endDate.toString("yyyyMMdd")}")
             } else {
                 writeLn("$DTSTART:${Formatter.getExportedTime(event.startTS * 1000L)}")
                 writeLn("$DTEND:${Formatter.getExportedTime(event.endTS * 1000L)}")

@@ -178,6 +178,8 @@ class CalDAVHelper(val context: Context) {
 
         val importIdsMap = HashMap<String, Event>()
         val fetchedEventIds = ArrayList<String>()
+        val pendingParentUpdates = LinkedHashMap<String, Event>()
+        val childExceptions = ArrayList<ChildException>()
 
         var errorFetchingLocalEvents = false
         val existingEvents = try {
@@ -296,52 +298,12 @@ class CalDAVHelper(val context: Context) {
 
             fetchedEventIds.add(importId)
 
-            // if the event is an exception from another events repeat rule, find the original parent event
+            // if the event is an exception from another events repeat rule, defer until parent events are collected
             if (originalInstanceTime != 0L) {
                 val parentImportId = "$source-$originalId"
-                val parentEvent = context.eventsDB.getEventWithImportId(parentImportId)
                 val originalDayCode = Formatter.getDayCodeFromTS(originalInstanceTime / 1000L)
-                if (parentEvent != null) {
-                    // add this event to the parent event's list of exceptions
-                    if (!parentEvent.repetitionExceptions.contains(originalDayCode)) {
-                        parentEvent.addRepetitionException(originalDayCode)
-                        eventsHelper.insertEvent(
-                            event = parentEvent,
-                            addToCalDAV = false,
-                            showToasts = false,
-                            enableCalendar = false,
-                            updateWidgets = false
-                        )
-                    }
-
-                    // store the event in the local db only if it is an occurrence that has been modified and not deleted
-                    if (status != Events.STATUS_CANCELED && title.isNotEmpty()) {
-                        val storedEventId = context.eventsDB.getEventIdWithImportId(importId)
-                        if (storedEventId != null) {
-                            event.id = storedEventId
-                        }
-                        event.parentId = parentEvent.id!!
-                        eventsHelper.insertEvent(
-                            event = event,
-                            addToCalDAV = false,
-                            showToasts = false,
-                            enableCalendar = false,
-                            updateWidgets = false
-                        )
-                    } else {
-                        // delete the deleted exception event from local db
-                        val storedEventId = context.eventsDB.getEventIdWithImportId(importId)
-                        if (storedEventId != null) {
-                            eventsHelper.deleteEvent(
-                                id = storedEventId,
-                                deleteFromCalDAV = true,
-                                updateWidgets = false
-                            )
-                        }
-                    }
-
-                    return@queryCursorInlined
-                }
+                childExceptions.add(ChildException(event, parentImportId, originalDayCode, status))
+                return@queryCursorInlined
             }
 
             // some calendars add repeatable event exceptions with using the "exdate" field, not by creating a child event that is an exception
@@ -371,25 +333,7 @@ class CalDAVHelper(val context: Context) {
             }
 
             if (importIdsMap.containsKey(event.importId)) {
-                val existingEvent = importIdsMap[importId]
-                val originalEventId = existingEvent!!.id
-
-                existingEvent.apply {
-                    this.id = null
-                    lastUpdated = 0L
-                    repetitionExceptions = ArrayList()
-                }
-
-                if (existingEvent.hashCode() != event.hashCode() && title.isNotEmpty()) {
-                    event.id = originalEventId
-                    eventsHelper.updateEvent(
-                        event = event,
-                        updateAtCalDAV = false,
-                        showToasts = false,
-                        enableCalendar = false,
-                        updateWidgets = false
-                    )
-                }
+                pendingParentUpdates[event.importId] = event
             } else {
                 if (title.isNotEmpty()) {
                     importIdsMap[event.importId] = event
@@ -398,6 +342,79 @@ class CalDAVHelper(val context: Context) {
                         addToCalDAV = false,
                         showToasts = false,
                         enableCalendar = false,
+                        updateWidgets = false
+                    )
+                }
+            }
+        }
+
+        // merge child exception dates into synced parent events before comparing with stored copies
+        childExceptions.forEach { child ->
+            pendingParentUpdates[child.parentImportId]?.addRepetitionException(child.originalDayCode)
+        }
+
+        pendingParentUpdates.forEach { (importId, syncedEvent) ->
+            val existingEvent = importIdsMap[importId] ?: return@forEach
+            if (hasCalDAVEventChanged(existingEvent, syncedEvent) && syncedEvent.title.isNotEmpty()) {
+                syncedEvent.id = existingEvent.id
+                eventsHelper.updateEvent(
+                    event = syncedEvent,
+                    updateAtCalDAV = false,
+                    showToasts = false,
+                    enableCalendar = false,
+                    updateWidgets = false
+                )
+            }
+        }
+
+        childExceptions.forEach { child ->
+            val parentEvent = context.eventsDB.getEventWithImportId(child.parentImportId) ?: return@forEach
+            if (!parentEvent.repetitionExceptions.contains(child.originalDayCode)) {
+                parentEvent.addRepetitionException(child.originalDayCode)
+                eventsHelper.insertEvent(
+                    event = parentEvent,
+                    addToCalDAV = false,
+                    showToasts = false,
+                    enableCalendar = false,
+                    updateWidgets = false
+                )
+            }
+
+            // store the event in the local db only if it is an occurrence that has been modified and not deleted
+            if (child.status != Events.STATUS_CANCELED && child.event.title.isNotEmpty()) {
+                child.event.parentId = parentEvent.id!!
+                val existingChild = importIdsMap[child.event.importId]
+                if (existingChild != null) {
+                    if (hasCalDAVEventChanged(existingChild, child.event)) {
+                        child.event.id = existingChild.id
+                        eventsHelper.updateEvent(
+                            event = child.event,
+                            updateAtCalDAV = false,
+                            showToasts = false,
+                            enableCalendar = false,
+                            updateWidgets = false
+                        )
+                    }
+                } else {
+                    val storedEventId = context.eventsDB.getEventIdWithImportId(child.event.importId)
+                    if (storedEventId != null) {
+                        child.event.id = storedEventId
+                    }
+                    eventsHelper.insertEvent(
+                        event = child.event,
+                        addToCalDAV = false,
+                        showToasts = false,
+                        enableCalendar = false,
+                        updateWidgets = false
+                    )
+                }
+            } else {
+                // delete the deleted exception event from local db
+                val storedEventId = context.eventsDB.getEventIdWithImportId(child.event.importId)
+                if (storedEventId != null) {
+                    eventsHelper.deleteEvent(
+                        id = storedEventId,
+                        deleteFromCalDAV = true,
                         updateWidgets = false
                     )
                 }
@@ -602,13 +619,45 @@ class CalDAVHelper(val context: Context) {
     }
 
     fun deleteCalDAVEvent(event: Event) {
+        if (!event.isCalDAVEvent()) {
+            return
+        }
+
+        val caldavEventId = event.getCalDAVEventId()
+        if (caldavEventId == 0L) {
+            return
+        }
+
         val uri = Events.CONTENT_URI
-        val contentUri = ContentUris.withAppendedId(uri, event.getCalDAVEventId())
+        val contentUri = ContentUris.withAppendedId(uri, caldavEventId)
         try {
             context.contentResolver.delete(contentUri, null, null)
         } catch (ignored: Exception) {
         }
         refreshCalDAVCalendar(event)
+    }
+
+    private data class ChildException(
+        val event: Event,
+        val parentImportId: String,
+        val originalDayCode: String,
+        val status: Int
+    )
+
+    companion object {
+        internal fun hasCalDAVEventChanged(existingEvent: Event, syncedEvent: Event): Boolean {
+            val normalizedExisting = existingEvent.copy(
+                id = null,
+                lastUpdated = 0L,
+                repetitionExceptions = existingEvent.repetitionExceptions.sorted()
+            )
+            val normalizedSynced = syncedEvent.copy(
+                id = null,
+                lastUpdated = 0L,
+                repetitionExceptions = syncedEvent.repetitionExceptions.sorted()
+            )
+            return normalizedExisting != normalizedSynced
+        }
     }
 
     fun insertEventRepeatException(parentEvent: Event, occurrenceTS: Long) {

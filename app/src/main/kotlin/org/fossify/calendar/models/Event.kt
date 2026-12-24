@@ -199,9 +199,15 @@ data class Event(
         }
     }
 
+    fun isCalDAVEvent() = source.startsWith("$CALDAV-")
+
     fun getCalDAVEventId(): Long {
+        if (!isCalDAVEvent()) {
+            return 0L
+        }
+
         return try {
-            (importId.split("-").lastOrNull() ?: "0").toString().toLong()
+            (importId.split("-").lastOrNull() ?: "0").toLong()
         } catch (e: NumberFormatException) {
             0L
         }

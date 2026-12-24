@@ -4,6 +4,7 @@ import org.fossify.calendar.helpers.Formatter
 import org.fossify.calendar.helpers.TWELVE_HOURS
 import org.fossify.calendar.models.Event
 import org.joda.time.DateTimeZone
+import org.joda.time.LocalDate
 
 // shifts all-day events to local timezone such that the event starts and ends on the same time as in UTC
 fun Event.toLocalAllDayEvent() {
@@ -21,13 +22,17 @@ fun Event.toLocalAllDayEvent() {
 fun Event.toUtcAllDayEvent() {
     require(getIsAllDay()) { "Must be an all day event!" }
 
-    if (endTS >= startTS) {
-        endTS += TWELVE_HOURS
+    val localTz = DateTimeZone.getDefault()
+    val startDate = LocalDate(startTS * 1000L, localTz)
+    val endDate = if (endTS >= startTS) {
+        LocalDate(endTS * 1000L, localTz).plusDays(1)
+    } else {
+        LocalDate(endTS * 1000L, localTz)
     }
 
     timeZone = DateTimeZone.UTC.id
-    startTS = Formatter.getShiftedUtcTS(startTS)
-    endTS = Formatter.getShiftedUtcTS(endTS)
+    startTS = startDate.toDateTimeAtStartOfDay(DateTimeZone.UTC).seconds()
+    endTS = endDate.toDateTimeAtStartOfDay(DateTimeZone.UTC).seconds()
 }
 
 // this is to make sure the repetition ends on the date set when creating the original event

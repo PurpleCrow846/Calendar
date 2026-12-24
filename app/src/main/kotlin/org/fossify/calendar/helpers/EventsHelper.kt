@@ -21,6 +21,8 @@ import org.fossify.calendar.extensions.seconds
 import org.fossify.calendar.extensions.updateWidgets
 import org.fossify.calendar.models.CalendarEntity
 import org.fossify.calendar.models.Event
+import org.fossify.calendar.models.Task
+import org.fossify.commons.extensions.removeBit
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.CHOPPED_LIST_DEFAULT_SIZE
@@ -248,6 +250,12 @@ class EventsHelper(val context: Context) {
         ensureBackgroundThread {
             val originalEvent =
                 eventsDB.getEventOrTaskWithId(event.id!!) ?: return@ensureBackgroundThread
+            val originalTaskCompleted = if (event.isTask()) {
+                completedTasksDB.getTaskWithIdAndTs(originalEvent.id!!, eventOccurrenceTS)
+                    ?.isTaskCompleted() == true
+            } else {
+                false
+            }
             originalEvent.addRepetitionException(Formatter.getDayCodeFromTS(eventOccurrenceTS))
             eventsDB.updateEventRepetitionExceptions(
                 originalEvent.repetitionExceptions.toString(),
@@ -264,7 +272,25 @@ class EventsHelper(val context: Context) {
                 repetitionExceptions = emptyList()
             }
             if (event.isTask()) {
-                insertTask(event, showToasts = showToasts, callback = callback)
+                if (originalTaskCompleted) {
+                    event.flags = event.flags.removeBit(FLAG_TASK_COMPLETED)
+                    event.id = eventsDB.insertOrUpdate(event)
+                    completedTasksDB.insertOrUpdate(
+                        Task(
+                            id = null,
+                            task_id = event.id!!,
+                            startTS = event.startTS,
+                            flags = event.flags or FLAG_TASK_COMPLETED
+                        )
+                    )
+                    completedTasksDB.deleteTaskWithIdAndTs(originalEvent.id!!, eventOccurrenceTS)
+                    ensureCalendarVisibility(event, true)
+                    context.updateWidgets()
+                    context.scheduleNextEventReminder(event, showToasts)
+                    callback()
+                } else {
+                    insertTask(event, showToasts = showToasts, callback = callback)
+                }
             } else {
                 insertEvent(
                     event, addToCalDAV = true,
@@ -362,7 +388,7 @@ class EventsHelper(val context: Context) {
             }
 
             if (deleteFromCalDAV && config.caldavSync) {
-                eventsWithImportId.forEach {
+                eventsWithImportId.filter { it.isCalDAVEvent() }.forEach {
                     context.calDAVHelper.deleteCalDAVEvent(it)
                 }
             }
@@ -439,9 +465,11 @@ class EventsHelper(val context: Context) {
                 parentEvent.repetitionExceptions.toString(),
                 parentEventId
             )
+            context.cancelNotification(parentEventId)
+            context.cancelPendingIntent(parentEventId)
             context.scheduleNextEventReminder(parentEvent, false)
 
-            if (addToCalDAV && config.caldavSync) {
+            if (addToCalDAV && config.caldavSync && parentEvent.isCalDAVEvent()) {
                 context.calDAVHelper.insertEventRepeatException(parentEvent, occurrenceTS)
             }
 

@@ -172,11 +172,18 @@ class Parser {
 
         event.repeatInterval.isXMonthlyRepetition() || event.repeatInterval.isXYearlyRepetition() -> when (event.repeatRule) {
             REPEAT_LAST_DAY -> ";$BYMONTHDAY=-1"
-            REPEAT_ORDER_WEEKDAY_USE_LAST, REPEAT_ORDER_WEEKDAY -> {
+            REPEAT_ORDER_WEEKDAY_USE_LAST -> {
                 val start = Formatter.getDateTimeFromTS(event.startTS)
                 val dayOfMonth = start.dayOfMonth
                 val isLastWeekday = start.monthOfYear != start.plusDays(7).monthOfYear
                 val order = if (isLastWeekday) "-1" else ((dayOfMonth - 1) / 7 + 1).toString()
+                val day = getDayLetters(start.dayOfWeek)
+                ";$BYDAY=$order$day"
+            }
+
+            REPEAT_ORDER_WEEKDAY -> {
+                val start = Formatter.getDateTimeFromTS(event.startTS)
+                val order = ((start.dayOfMonth - 1) / 7 + 1).toString()
                 val day = getDayLetters(start.dayOfWeek)
                 ";$BYDAY=$order$day"
             }
