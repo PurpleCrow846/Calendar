@@ -1,3 +1,5 @@
+> **Fork Notice (December 24, 2026):** This repository is a modified fork of [FossifyOrg/Calendar](https://github.com/FossifyOrg/Calendar) by Fossify (licensed under the GNU General Public License v3.0). Modifications by PurpleCrow846 on December 24, 2026 include bug fixes for CalDAV event deletion safety (#1465), stale reminder cancellation and occurrence verification (#1467, #1466), CalDAV sync rewrite loops for recurring events with exceptions/moved occurrences (#1436), all-day event DST fall-back date math (#1435), nth-weekday vs. last-weekday `BYDAY` export (#1484), preserving completed state when editing a single occurrence of a recurring task (#1446), focused unit tests, and setting the debug launcher label to `Calendar`.
+
 # Fossify Calendar
 <img alt="Logo" src="graphics/icon.webp" width="120" />
 
